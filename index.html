@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="zh-TW" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>翻翻樂記憶遊戲</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="/_sdk/data_sdk.js"></script>
+  <style>
+    .perspective-1000 { perspective: 1000px; }
+    .rotate-y-180 { transform: rotateY(180deg); }
+    .preserve-3d { transform-style: preserve-3d; }
+    .backface-hidden { backface-visibility: hidden; }
+    
+    .card-inner {
+      transition: transform 0.6s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    
+    .card.flipped .card-inner {
+      transform: rotateY(180deg);
+    }
+
+    .card.matched .card-inner {
+      transform: rotateY(180deg) scale(0.95);
+      opacity: 0.7;
+    }
+
+    body { overflow: hidden; }
+    .main-wrapper { height: 100%; overflow-y: auto; }
+  </style>
+  <style>body { box-sizing: border-box; }</style>
+ </head>
+ <body class="h-full w-full m-0 p-0 font-sans transition-colors duration-300">
+  <div id="app" class="main-wrapper flex flex-col items-center p-4 sm:p-8 w-full"><!-- 頂部資訊欄 -->
+   <header class="w-full max-w-2xl mb-8 flex flex-col sm:flex-row justify-between items-center gap-4">
+    <h1 id="ui-title" class="text-3xl font-bold tracking-tight">翻翻樂記憶遊戲</h1>
+    <div class="flex gap-6 text-lg font-semibold">
+     <div class="flex items-center gap-2">
+      <i data-lucide="timer" class="w-5 h-5"></i> <span id="timer">00:00</span>
+     </div>
+     <div class="flex items-center gap-2">
+      <i data-lucide="rotate-ccw" class="w-5 h-5"></i> <span id="moves">步數: 0</span>
+     </div>
+     <div class="flex items-center gap-2">
+      <i data-lucide="lightbulb" class="w-5 h-5"></i> <span id="hints">提示: 3</span>
+     </div>
+    </div>
+   </header><!-- 遊戲主區域 -->
+   <main id="game-board" class="grid grid-cols-4 gap-3 sm:gap-4 w-full max-w-md aspect-square perspective-1000"><!-- 卡片會由 JS 動態生成 -->
+   </main><!-- 控制按鈕 -->
+   <footer class="mt-8 flex flex-wrap gap-4 justify-center"><button id="ui-restart-btn" class="px-6 py-2 rounded-full font-bold transition-all hover:scale-105 active:scale-95 flex items-center gap-2 shadow-lg"> <i data-lucide="play" class="w-5 h-5"></i> <span>開始遊戲</span> </button> <button id="pause-btn" class="px-6 py-2 rounded-full font-bold transition-all hover:scale-105 active:scale-95 flex items-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed hidden"> <i data-lucide="pause" class="w-5 h-5"></i> <span id="pause-text">暫停</span> </button> <button id="hint-btn" class="px-6 py-2 rounded-full font-bold transition-all hover:scale-105 active:scale-95 flex items-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"> <i data-lucide="lightbulb" class="w-5 h-5"></i> <span>提示</span> </button> <button id="reveal-btn" class="px-6 py-2 rounded-full font-bold transition-all hover:scale-105 active:scale-95 flex items-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"> <i data-lucide="eye" class="w-5 h-5"></i> <span>顯示答案</span> </button> <button id="show-leaderboard" class="px-6 py-2 rounded-full font-bold transition-all hover:scale-105 active:scale-95 flex items-center gap-2 border-2"> <i data-lucide="trophy" class="w-5 h-5"></i> <span>排行榜</span> </button>
+   </footer><!-- 結算彈窗 -->
+   <div id="modal-overlay" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden z-50 flex items-center justify-center p-4">
+    <div id="modal-content" class="rounded-2xl p-8 max-w-sm w-full shadow-2xl transform transition-all text-center">
+     <h2 id="ui-win-title" class="text-2xl font-bold mb-4">恭喜完成！</h2>
+     <div class="space-y-2 mb-6">
+      <p id="final-stats" class="text-lg"></p>
+      <div id="name-input-container" class="mt-4"><label for="player-name" class="block text-sm mb-1 opacity-80">留下你的名字</label> <input type="text" id="player-name" maxlength="10" placeholder="玩家暱稱" class="w-full px-4 py-2 rounded-lg border focus:outline-none focus:ring-2 bg-transparent text-center">
+      </div>
+     </div>
+     <div class="flex flex-col gap-3"><button id="save-score-btn" class="w-full py-3 rounded-xl font-bold transition-opacity">儲存分數並再玩一次</button> <button id="close-modal" class="text-sm opacity-60 hover:opacity-100">關閉</button>
+     </div>
+    </div>
+   </div><!-- 排行榜彈窗 -->
+   <div id="leaderboard-overlay" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden z-50 flex items-center justify-center p-4">
+    <div id="leaderboard-content" class="rounded-2xl p-8 max-w-md w-full shadow-2xl text-center">
+     <h2 class="text-2xl font-bold mb-6 flex items-center justify-center gap-2"><i data-lucide="crown" class="text-yellow-500"></i> 前 5 名高手</h2>
+     <div id="leaderboard-list" class="space-y-3 mb-8"><!-- 排行內容 -->
+     </div><button id="close-leaderboard" class="px-8 py-2 rounded-full font-bold border-2">返回遊戲</button>
+    </div>
+   </div>
+  </div>
+  <script>
+    // 預設配置
+    const defaultConfig = {
+      background_color: "#f8fafc",
+      surface_color: "#ffffff",
+      text_color: "#1e293b",
+      primary_action: "#3b82f6",
+      secondary_action: "#64748b",
+      font_family: "system-ui",
+      font_size: 16,
+      game_title: "翻翻樂記憶遊戲",
+      start_btn_text: "開始遊戲",
+      restart_btn_text: "再玩一次",
+      win_title: "恭喜完成！"
+    };
+
+    let config = { ...defaultConfig };
+    let gameData = [];
+    
+    // 遊戲狀態
+    let cards = [];
+    let flippedCards = [];
+    let matchedCount = 0;
+    let moves = 0;
+    let hints = 3;
+    let timerInterval = null;
+    let seconds = 0;
+    let isProcessing = false;
+    let isGameRunning = false;
+    let isPaused = false;
+    let isRevealed = false;
+
+    // 卡片水果圖標池
+    const fruits = [
+      { icon: 'apple', color: '#ef4444', name: '蘋果' },
+      { icon: 'lemon', color: '#eab308', name: '檸檬' },
+      { icon: 'heart', color: '#ec4899', name: '草莓' },
+      { icon: 'grapes', color: '#a855f7', name: '葡萄' },
+      { icon: 'citrus', color: '#f97316', name: '橘子' },
+      { icon: 'leaf', color: '#22c55e', name: '奇異果' },
+      { icon: 'droplet', color: '#3b82f6', name: '藍莓' },
+      { icon: 'banana', color: '#fbbf24', name: '香蕉' }
+    ];
+
+    // 初始化 Element SDK
+    window.elementSdk.init({
+      defaultConfig,
+      onConfigChange: async (newConfig) => {
+        config = { ...config, ...newConfig };
+        renderUI();
+      },
+      mapToCapabilities: (cfg) => ({
+        recolorables: [
+          { get: () => cfg.background_color, set: (c) => window.elementSdk.setConfig({ background_color: c }) },
+          { get: () => cfg.surface_color, set: (c) => window.elementSdk.setConfig({ surface_color: c }) },
+          { get: () => cfg.text_color, set: (c) => window.elementSdk.setConfig({ text_color: c }) },
+          { get: () => cfg.primary_action, set: (c) => window.elementSdk.setConfig({ primary_action: c }) },
+          { get: () => cfg.secondary_action, set: (c) => window.elementSdk.setConfig({ secondary_action: c }) }
+        ],
+        fontEditable: { get: () => cfg.font_family, set: (f) => window.elementSdk.setConfig({ font_family: f }) },
+        fontSizeable: { get: () => cfg.font_size, set: (s) => window.elementSdk.setConfig({ font_size: s }) }
+      }),
+      mapToEditPanelValues: (cfg) => new Map([
+        ["game_title", cfg.game_title],
+        ["start_btn_text", cfg.start_btn_text],
+        ["restart_btn_text", cfg.restart_btn_text],
+        ["win_title", cfg.win_title]
+      ])
+    });
+
+    // 初始化 Data SDK
+    const dataHandler = {
+      onDataChanged(data) {
+        gameData = data;
+        updateLeaderboardUI();
+      }
+    };
+
+    async function initData() {
+      const result = await window.dataSdk.init(dataHandler);
+      if (!result.isOk) console.error("Data SDK 載入失敗");
+    }
+
+    function renderUI() {
+      const app = document.getElementById('app');
+      const modal = document.getElementById('modal-content');
+      const lbModal = document.getElementById('leaderboard-content');
+      const baseFont = `${config.font_family}, system-ui, sans-serif`;
+
+      // 應用顏色與字體
+      app.style.backgroundColor = config.background_color;
+      app.style.color = config.text_color;
+      app.style.fontFamily = baseFont;
+      app.style.fontSize = `${config.font_size}px`;
+
+      document.getElementById('ui-title').textContent = config.game_title;
+      document.getElementById('ui-title').style.fontSize = `${config.font_size * 2}px`;
+      
+      const restartBtn = document.getElementById('ui-restart-btn');
+      restartBtn.style.backgroundColor = config.primary_action;
+      restartBtn.style.color = "#ffffff";
+      restartBtn.querySelector('span').textContent = isGameRunning ? config.restart_btn_text : config.start_btn_text;
+
+      const pauseBtn = document.getElementById('pause-btn');
+      pauseBtn.style.backgroundColor = config.primary_action;
+      pauseBtn.style.color = "#ffffff";
+
+      const lbBtn = document.getElementById('show-leaderboard');
+      lbBtn.style.borderColor = config.secondary_action;
+      lbBtn.style.color = config.secondary_action;
+
+      const hintBtn = document.getElementById('hint-btn');
+      hintBtn.style.backgroundColor = config.primary_action;
+      hintBtn.style.color = "#ffffff";
+
+      const revealBtn = document.getElementById('reveal-btn');
+      revealBtn.style.backgroundColor = config.primary_action;
+      revealBtn.style.color = "#ffffff";
+
+      // 彈窗樣式
+      modal.style.backgroundColor = config.surface_color;
+      modal.style.color = config.text_color;
+      document.getElementById('ui-win-title').textContent = config.win_title;
+      
+      const saveBtn = document.getElementById('save-score-btn');
+      saveBtn.style.backgroundColor = config.primary_action;
+      saveBtn.style.color = "#ffffff";
+
+      lbModal.style.backgroundColor = config.surface_color;
+      lbModal.style.color = config.text_color;
+      document.getElementById('close-leaderboard').style.borderColor = config.secondary_action;
+
+      lucide.createIcons();
+    }
+
+    // 遊戲邏輯
+    function initGame() {
+      clearInterval(timerInterval);
+      seconds = 0;
+      moves = 0;
+      hints = 3;
+      matchedCount = 0;
+      flippedCards = [];
+      isProcessing = false;
+      isGameRunning = true;
+      isPaused = false;
+      isRevealed = false;
+      
+      updateStats();
+      document.getElementById('timer').textContent = "00:00";
+      document.getElementById('pause-text').textContent = "暫停";
+      
+      // 顯示暫停按鈕，隱藏開始按鈕
+      document.getElementById('ui-restart-btn').classList.add('hidden');
+      document.getElementById('pause-btn').classList.remove('hidden');
+      
+      // 準備卡片數據 (兩兩一對)
+      const gameFruits = [...fruits, ...fruits];
+      shuffle(gameFruits);
+
+      const board = document.getElementById('game-board');
+      board.innerHTML = '';
+      cards = [];
+      
+      gameFruits.forEach((fruit, index) => {
+        const card = createCard(fruit, index);
+        board.appendChild(card);
+        cards.push(card);
+      });
+
+      startTimer();
+      renderUI();
+      lucide.createIcons();
+    }
+
+    function createCard(fruitObj, id) {
+      const container = document.createElement('div');
+      container.className = 'card relative aspect-square cursor-pointer group';
+      container.dataset.icon = fruitObj.icon;
+      container.dataset.color = fruitObj.color;
+      container.dataset.id = id;
+
+      container.innerHTML = `
+        <div class="card-inner absolute inset-0 preserve-3d w-full h-full shadow-md rounded-xl">
+          <!-- 正面 (遮蓋面) -->
+          <div class="card-front absolute inset-0 backface-hidden flex items-center justify-center rounded-xl border-2 transition-colors overflow-hidden" 
+               style="background: linear-gradient(135deg, ${config.primary_action}22, ${config.primary_action}44); border-color: ${config.primary_action}66">
+            <i data-lucide="help-circle" class="opacity-40" style="width: 40%; height: 40%; color: ${config.primary_action}"></i>
+          </div>
+          <!-- 反面 (圖標面) -->
+          <div class="card-back absolute inset-0 backface-hidden rotate-y-180 flex items-center justify-center rounded-xl border-2" 
+               style="background: linear-gradient(135deg, ${fruitObj.color}22, ${fruitObj.color}11); border-color: ${fruitObj.color}88">
+            <i data-lucide="${fruitObj.icon}" style="color: ${fruitObj.color}; width: 50%; height: 50%; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.1))"></i>
+          </div>
+        </div>
+      `;
+
+      container.addEventListener('click', () => handleCardClick(container));
+      return container;
+    }
+
+    function handleCardClick(card) {
+      if (isProcessing || card.classList.contains('flipped') || card.classList.contains('matched') || !isGameRunning || isPaused || isRevealed) return;
+
+      card.classList.add('flipped');
+      flippedCards.push(card);
+
+      if (flippedCards.length === 2) {
+        moves++;
+        updateStats();
+        checkMatch();
+      }
+    }
+
+    function checkMatch() {
+      isProcessing = true;
+      const [card1, card2] = flippedCards;
+      const match = card1.dataset.icon === card2.dataset.icon;
+
+      if (match) {
+        setTimeout(() => {
+          card1.classList.add('matched');
+          card2.classList.add('matched');
+          matchedCount += 2;
+          flippedCards = [];
+          isProcessing = false;
+          if (matchedCount === fruits.length * 2) endGame();
+        }, 500);
+      } else {
+        setTimeout(() => {
+          card1.classList.remove('flipped');
+          card2.classList.remove('flipped');
+          flippedCards = [];
+          isProcessing = false;
+        }, 1000);
+      }
+    }
+
+    function endGame() {
+      isGameRunning = false;
+      clearInterval(timerInterval);
+      const timeStr = formatTime(seconds);
+      document.getElementById('final-stats').innerHTML = `總步數: <strong>${moves}</strong> | 耗時: <strong>${timeStr}</strong>`;
+      document.getElementById('modal-overlay').classList.remove('hidden');
+    }
+
+    // 計時器
+    function startTimer() {
+      timerInterval = setInterval(() => {
+        if (!isPaused) {
+          seconds++;
+          document.getElementById('timer').textContent = formatTime(seconds);
+        }
+      }, 1000);
+    }
+
+    function formatTime(sec) {
+      const m = Math.floor(sec / 60).toString().padStart(2, '0');
+      const s = (sec % 60).toString().padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    function updateStats() {
+      document.getElementById('moves').textContent = `步數: ${moves}`;
+      document.getElementById('hints').textContent = `提示: ${hints}`;
+      
+      const hintBtn = document.getElementById('hint-btn');
+      hintBtn.disabled = hints <= 0 || !isGameRunning || isPaused;
+      
+      const revealBtn = document.getElementById('reveal-btn');
+      revealBtn.disabled = isRevealed || !isGameRunning || isPaused;
+    }
+
+    function shuffle(array) {
+      for (let i = array.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [array[i], array[j]] = [array[j], array[i]];
+      }
+    }
+
+    // 暫停/繼續功能
+    function togglePause() {
+      if (!isGameRunning) return;
+
+      isPaused = !isPaused;
+      const pauseBtn = document.getElementById('pause-btn');
+      const pauseText = document.getElementById('pause-text');
+      const gameBoard = document.getElementById('game-board');
+      const hintBtn = document.getElementById('hint-btn');
+
+      if (isPaused) {
+        pauseText.textContent = "繼續";
+        gameBoard.style.pointerEvents = 'none';
+        gameBoard.style.opacity = '0.5';
+        hintBtn.disabled = true;
+      } else {
+        pauseText.textContent = "暫停";
+        gameBoard.style.pointerEvents = 'auto';
+        gameBoard.style.opacity = '1';
+        updateStats();
+      }
+    }
+
+    // 提示功能
+    function useHint() {
+      if (hints <= 0 || !isGameRunning || flippedCards.length > 0 || isProcessing || isPaused || isRevealed) return;
+
+      hints--;
+      updateStats();
+
+      // 找到一對未配對的卡片
+      const unmatched = document.querySelectorAll('.card:not(.matched)');
+      if (unmatched.length < 2) return;
+
+      // 隨機選擇一對
+      const shuffled = [...unmatched].sort(() => Math.random() - 0.5);
+      const card1 = shuffled[0];
+      const card2 = shuffled[1];
+
+      // 翻轉這兩張卡片並在2秒後翻回去
+      card1.classList.add('flipped');
+      card2.classList.add('flipped');
+
+      setTimeout(() => {
+        card1.classList.remove('flipped');
+        card2.classList.remove('flipped');
+      }, 2000);
+    }
+
+    // 顯示所有答案功能
+    function revealAll() {
+      if (!isGameRunning || isPaused || isRevealed) return;
+
+      isRevealed = true;
+      isProcessing = true;
+      const gameBoard = document.getElementById('game-board');
+      const revealBtn = document.getElementById('reveal-btn');
+      
+      // 翻轉所有卡片
+      cards.forEach(card => {
+        if (!card.classList.contains('flipped') && !card.classList.contains('matched')) {
+          card.classList.add('flipped');
+        }
+      });
+
+      revealBtn.textContent = '答案已顯示';
+      revealBtn.disabled = true;
+
+      // 3 秒後翻回並結束遊戲
+      setTimeout(() => {
+        cards.forEach(card => {
+          card.classList.remove('flipped');
+        });
+        endGame();
+      }, 3000);
+    }
+
+    // 排行榜邏輯
+    async function saveScore() {
+      const name = document.getElementById('player-name').value.trim() || "無名大師";
+      if (gameData.length >= 999) {
+        console.warn("記錄已達上限");
+      }
+      
+      const btn = document.getElementById('save-score-btn');
+      btn.disabled = true;
+      btn.textContent = "儲存中...";
+
+      const result = await window.dataSdk.create({
+        player_name: name,
+        moves: moves,
+        time_seconds: seconds,
+        difficulty: "Normal",
+        created_at: new Date().toISOString()
+      });
+
+      btn.disabled = false;
+      btn.textContent = "儲存分數並再玩一次";
+      
+      if (result.isOk) {
+        document.getElementById('modal-overlay').classList.add('hidden');
+        document.getElementById('player-name').value = '';
+        document.getElementById('ui-restart-btn').classList.remove('hidden');
+        document.getElementById('pause-btn').classList.add('hidden');
+        initGame();
+      }
+    }
+
+    function updateLeaderboardUI() {
+      const list = document.getElementById('leaderboard-list');
+      // 排序規則：步數越少越好，步數相同則時間越短越好
+      const sorted = [...gameData].sort((a, b) => {
+        if (a.moves !== b.moves) return a.moves - b.moves;
+        return a.time_seconds - b.time_seconds;
+      }).slice(0, 5);
+
+      if (sorted.length === 0) {
+        list.innerHTML = `<p class="opacity-50 py-4">目前還沒有紀錄，快去挑戰吧！</p>`;
+        return;
+      }
+
+      list.innerHTML = sorted.map((entry, idx) => `
+        <div class="flex items-center justify-between p-3 rounded-xl bg-black/5">
+          <div class="flex items-center gap-3">
+            <span class="w-6 h-6 flex items-center justify-center rounded-full font-bold ${idx === 0 ? 'bg-yellow-400 text-white' : 'bg-gray-200'}">
+              ${idx + 1}
+            </span>
+            <span class="font-semibold">${entry.player_name}</span>
+          </div>
+          <div class="text-sm opacity-80">
+            ${entry.moves} 步 | ${formatTime(entry.time_seconds)}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // 事件監聽
+    document.getElementById('ui-restart-btn').addEventListener('click', initGame);
+    document.getElementById('pause-btn').addEventListener('click', togglePause);
+    document.getElementById('hint-btn').addEventListener('click', useHint);
+    document.getElementById('reveal-btn').addEventListener('click', revealAll);
+    document.getElementById('save-score-btn').addEventListener('click', saveScore);
+    document.getElementById('close-modal').addEventListener('click', () => {
+      document.getElementById('modal-overlay').classList.add('hidden');
+      document.getElementById('ui-restart-btn').classList.remove('hidden');
+      document.getElementById('pause-btn').classList.add('hidden');
+    });
+    document.getElementById('show-leaderboard').addEventListener('click', () => {
+      document.getElementById('leaderboard-overlay').classList.remove('hidden');
+    });
+    document.getElementById('close-leaderboard').addEventListener('click', () => {
+      document.getElementById('leaderboard-overlay').classList.add('hidden');
+    });
+
+    // 初始啟動
+    initData().then(() => {
+      renderUI();
+      // 先初始化一個空的棋盤
+      const board = document.getElementById('game-board');
+      for(let i=0; i<16; i++) {
+        const dummy = document.createElement('div');
+        dummy.className = 'aspect-square rounded-xl bg-black/5 border-2 border-dashed border-black/10';
+        board.appendChild(dummy);
+      }
+    });
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9e541d8b249df1c0',t:'MTc3NTAxMDAzNC4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
